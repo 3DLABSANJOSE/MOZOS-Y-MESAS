@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Panel de Barra — Hielo y Fuego</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+    body {
+      font-family: 'Inter', sans-serif;
+      user-select: none;
+      background-color: #070b14;
+      background-image:
+        linear-gradient(135deg, rgba(7, 15, 28, 0.90) 0%, rgba(9, 13, 22, 0.88) 50%, rgba(36, 14, 7, 0.90) 100%),
+        url('banner.png');
+      background-size: cover;
+      background-position: center;
+      background-attachment: fixed;
+    }
+    @keyframes pulsoAlerta {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.5); }
+      50% { box-shadow: 0 0 0 12px rgba(249, 115, 22, 0); }
+    }
+    .alerta-activa {
+      animation: pulsoAlerta 1.6s infinite;
+    }
+    @keyframes pulsoVerdeMesa {
+      0%, 100% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75), 0 0 18px rgba(16, 185, 129, 0.45);
+      }
+      50% {
+        transform: scale(1.025);
+        box-shadow: 0 0 0 8px rgba(16, 185, 129, 0), 0 0 26px rgba(52, 211, 153, 0.75);
+      }
+    }
+    .mesa-aviso-verde {
+      animation: pulsoVerdeMesa 1.15s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="text-slate-100 min-h-screen flex flex-col">
+
+  <!-- TOP BAR -->
+  <header class="bg-slate-950/85 backdrop-blur-md border-b border-white/10 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3.5">
+      <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-cyan-500/20 to-orange-500/20 border border-white/15 flex items-center justify-center overflow-hidden shrink-0">
+        <img src="avatar.png" alt="Hielo y Fuego" class="w-full h-full object-cover" onerror="this.style.display='none'; document.getElementById('barra-logo-fallback').classList.remove('hidden');">
+        <span id="barra-logo-fallback" class="hidden text-xl">🛎️</span>
+      </div>
+      <div>
+        <h1 class="text-lg font-extrabold tracking-tight text-white flex items-center gap-2">
+          <span>Hielo y Fuego</span>
+          <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-white/10 text-cyan-300">Barra</span>
+        </h1>
+        <p id="subtitulo-local" class="text-xs text-slate-400">Control de salón en tiempo real</p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2.5">
+      <button id="btn-audio" onclick="activarAudio()" class="bg-gradient-to-r from-cyan-500 to-orange-500 hover:from-cyan-400 hover:to-orange-400 text-slate-950 font-extrabold text-xs px-4 py-2.5 rounded-xl transition flex items-center gap-2 shadow-lg">
+        <span id="icono-audio">🔇</span>
+        <span id="texto-audio">Activar Sonido</span>
+      </button>
+
+      <button id="btn-local" onclick="toggleLocal()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2.5 rounded-xl transition">
+        Local: Abierto
+      </button>
+
+      <button onclick="agregarMesa()" class="bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-slate-200 font-semibold text-xs px-3.5 py-2.5 rounded-xl transition">
+        + Mesa
+      </button>
+    </div>
+  </header>
+
+  <!-- CONTENIDO PRINCIPAL -->
+  <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 p-5">
+
+    <!-- ALERTAS EN VIVO -->
+    <section class="lg:col-span-5 bg-slate-950/75 backdrop-blur-md border border-white/10 rounded-2xl p-4 flex flex-col shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-bold text-sm uppercase tracking-wider text-orange-400">Avisos Pendientes</h2>
+        <span id="contador-alertas" class="bg-orange-500/20 text-orange-300 text-xs font-extrabold px-2.5 py-0.5 rounded-full">0</span>
+      </div>
+
+      <div id="lista-alertas" class="flex flex-col gap-3 overflow-y-auto max-h-[75vh]">
+        <div id="sin-alertas" class="text-center py-12 text-slate-400 text-sm">
+          Sin avisos pendientes en este momento.
+        </div>
+      </div>
+    </section>
+
+    <!-- MAPA DE MESAS -->
+    <section class="lg:col-span-7 bg-slate-950/75 backdrop-blur-md border border-white/10 rounded-2xl p-4 flex flex-col shadow-2xl">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h2 class="font-bold text-sm uppercase tracking-wider text-slate-200">Mesas del Salón</h2>
+        <div class="flex items-center gap-3 text-xs text-slate-300">
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span> Libre</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span> Ocupada</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span> Aviso / Llamado</span>
+        </div>
+      </div>
+
+      <div id="grilla-mesas" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3"></div>
+    </section>
+
+  </main>
+
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyBAYbFbDJ7gJrsLIQeBXWw1OCO3XuaLPtE",
+      authDomain: "mosos-y-mesas.firebaseapp.com",
+      databaseURL: "https://mosos-y-mesas-default-rtdb.firebaseio.com",
+      projectId: "mosos-y-mesas",
+      storageBucket: "mosos-y-mesas.firebasestorage.app",
+      messagingSenderId: "753432549619",
+      appId: "1:753432549619:web:d896f52fda41d138233f86"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    const refLocalAbierto = db.ref('config/localAbierto');
+    const refNombreLocal = db.ref('config/nombreLocal');
+    const refMesas = db.ref('mesas');
+
+    let audioCtx = null;
+    let audioHabilitado = false;
+    let localAbierto = true;
+    let mesasCache = {};
+    let alertasVistasTimestamps = new Set();
+
+    function activarAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      audioHabilitado = true;
+      document.getElementById('icono-audio').textContent = '🔊';
+      document.getElementById('texto-audio').textContent = 'Sonido Activo';
+      document.getElementById('btn-audio').className = 'bg-cyan-950/90 text-cyan-300 border border-cyan-600 font-bold text-xs px-4 py-2.5 rounded-xl flex items-center gap-2';
+      reproducirTono('inicio');
+    }
+
+    function reproducirTono(tipo) {
+      if (!audioHabilitado || !audioCtx) return;
+      const ahora = audioCtx.currentTime;
+
+      const notas = tipo === 'cuenta'
+        ? [880, 1174.66, 880]
+        : tipo === 'llamar'
+        ? [659.25, 783.99]
+        : [523.25, 659.25];
+
+      notas.forEach((freq, idx) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, ahora + idx * 0.16);
+
+        gain.gain.setValueAtTime(0.001, ahora + idx * 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.25, ahora + idx * 0.16 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, ahora + idx * 0.16 + 0.15);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(ahora + idx * 0.16);
+        osc.stop(ahora + idx * 0.16 + 0.16);
+      });
+    }
+
+    refNombreLocal.on('value', (snap) => {
+      if (snap.exists()) {
+        document.getElementById('subtitulo-local').textContent = `${snap.val()} • Tiempo real`;
+      }
+    });
+
+    refLocalAbierto.on('value', (snap) => {
+      localAbierto = snap.exists() ? snap.val() : true;
+      const btn = document.getElementById('btn-local');
+      if (localAbierto) {
+        btn.textContent = 'Local: Abierto';
+        btn.className = 'bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2.5 rounded-xl transition';
+      } else {
+        btn.textContent = 'Local: Cerrado';
+        btn.className = 'bg-red-600 hover:bg-red-500 text-white font-bold text-xs px-4 py-2.5 rounded-xl transition';
+      }
+    });
+
+    function toggleLocal() {
+      refLocalAbierto.set(!localAbierto);
+    }
+
+    refMesas.on('value', (snap) => {
+      const data = snap.val();
+
+      if (!data) {
+        for (let i = 1; i <= 10; i++) {
+          db.ref(`mesas/mesa_${i}`).set({
+            numero: String(i),
+            estado: 'libre',
+            alertaActiva: false,
+            confirmacionAtencion: false
+          });
+        }
+        return;
+      }
+
+      mesasCache = data;
+      renderizarTodo();
+    });
+
+    function renderizarTodo() {
+      const entradas = Object.entries(mesasCache).sort((a, b) => {
+        const numA = parseInt(a[1].numero || a[0].replace(/\D/g, ''), 10) || 0;
+        const numB = parseInt(b[1].numero || b[0].replace(/\D/g, ''), 10) || 0;
+        return numA - numB;
+      });
+
+      const alertas = [];
+      for (const [key, mesa] of entradas) {
+        if (mesa.alertaActiva) {
+          alertas.push({ key, ...mesa });
+          const claveUnica = `${key}_${mesa.timestamp || 0}`;
+          if (!alertasVistasTimestamps.has(claveUnica)) {
+            alertasVistasTimestamps.add(claveUnica);
+            reproducirTono(mesa.tipoAlerta || 'llamar');
+          }
+        }
+      }
+
+      alertas.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+      renderizarAlertas(alertas);
+      renderizarGrilla(entradas);
+    }
+
+    function renderizarAlertas(alertas) {
+      const contenedor = document.getElementById('lista-alertas');
+      const sinAlertas = document.getElementById('sin-alertas');
+      document.getElementById('contador-alertas').textContent = alertas.length;
+
+      contenedor.innerHTML = '';
+      if (alertas.length === 0) {
+        contenedor.appendChild(sinAlertas);
+        sinAlertas.classList.remove('hidden');
+        return;
+      }
+
+      alertas.forEach((alerta) => {
+        const hora = alerta.timestamp
+          ? new Date(alerta.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          : '--:--';
+
+        const card = document.createElement('div');
+        card.className = 'alerta-activa bg-slate-900/95 border-2 border-emerald-400/90 rounded-2xl p-4 flex items-center justify-between gap-3';
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-base font-extrabold text-white">Mesa ${alerta.numero}</span>
+              <span class="text-xs text-slate-400">${hora}</span>
+            </div>
+            <p class="text-sm font-semibold text-emerald-300 mt-0.5">${alerta.mensaje || 'Solicita atención'}</p>
+          </div>
+          <button onclick="marcarAtendida('${alerta.key}')" class="bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold text-xs px-3.5 py-2.5 rounded-xl shrink-0 transition">
+            Atendido
+          </button>
+        `;
+        contenedor.appendChild(card);
+      });
+    }
+
+    function renderizarGrilla(entradas) {
+      const grilla = document.getElementById('grilla-mesas');
+      grilla.innerHTML = '';
+
+      entradas.forEach(([key, mesa]) => {
+        const numero = mesa.numero || key.replace('mesa_', '');
+        const estaOcupada = mesa.estado === 'ocupada';
+        const tieneAlerta = Boolean(mesa.alertaActiva);
+
+        let estilosCard = 'bg-cyan-950/30 border-cyan-500/35 text-cyan-100';
+        let textoEstado = 'Libre';
+        let badgeTexto = 'Libre';
+
+        if (tieneAlerta) {
+          estilosCard = 'mesa-aviso-verde bg-emerald-600/50 border-2 border-emerald-300 text-emerald-50';
+          textoEstado = mesa.mensaje || '¡Solicita atención!';
+          badgeTexto = 'AVISO';
+        } else if (estaOcupada && mesa.confirmacionAtencion) {
+          estilosCard = 'mesa-aviso-verde bg-emerald-600/40 border-2 border-emerald-300 text-emerald-50';
+          textoEstado = 'En camino / Atendido';
+          badgeTexto = 'ATENDIDA';
+        } else if (estaOcupada) {
+          estilosCard = 'bg-blue-950/45 border-blue-400/40 text-blue-100';
+          textoEstado = 'Ocupada';
+          badgeTexto = 'Activa';
+        }
+
+        const tile = document.createElement('div');
+        tile.className = `border rounded-2xl p-3.5 flex flex-col justify-between gap-3 backdrop-blur-sm transition ${estilosCard}`;
+        tile.innerHTML = `
+          <div>
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-base text-white">Mesa ${numero}</span>
+              <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-black/35">${badgeTexto}</span>
+            </div>
+            <p class="text-xs font-semibold mt-1.5 opacity-95 line-clamp-2">${textoEstado}</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${tieneAlerta ? `<button onclick="marcarAtendida('${key}')" class="flex-1 bg-emerald-300 hover:bg-emerald-200 text-slate-950 font-extrabold text-xs py-1.5 px-2 rounded-lg">Listo</button>` : ''}
+            ${estaOcupada ? `<button onclick="liberarMesa('${key}')" class="flex-1 bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs py-1.5 px-2 rounded-lg border border-white/15">Liberar</button>` : ''}
+            <button onclick="resetearMesa('${key}', '${numero}')" class="bg-slate-950/80 hover:bg-red-950/80 text-slate-300 hover:text-red-200 font-semibold text-[11px] py-1.5 px-2 rounded-lg border border-white/10 transition">Resetear</button>
+          </div>
+        `;
+        grilla.appendChild(tile);
+      });
+    }
+
+    function marcarAtendida(key) {
+      db.ref(`mesas/${key}`).update({
+        alertaActiva: false,
+        confirmacionAtencion: true,
+        mensaje: ''
+      });
+    }
+
+    function liberarMesa(key) {
+      db.ref(`mesas/${key}`).update({
+        estado: 'libre',
+        alertaActiva: false,
+        confirmacionAtencion: false,
+        tipoAlerta: null,
+        mensaje: ''
+      });
+    }
+
+    function resetearMesa(key, numero) {
+      db.ref(`mesas/${key}`).set({
+        numero: String(numero),
+        estado: 'libre',
+        alertaActiva: false,
+        confirmacionAtencion: false,
+        tipoAlerta: null,
+        mensaje: '',
+        timestamp: null
+      });
+    }
+
+    function agregarMesa() {
+      const nums = Object.values(mesasCache)
+        .map(m => parseInt(m.numero, 10) || 0);
+      const siguiente = (nums.length ? Math.max(...nums) : 0) + 1;
+      db.ref(`mesas/mesa_${siguiente}`).set({
+        numero: String(siguiente),
+        estado: 'libre',
+        alertaActiva: false,
+        confirmacionAtencion: false
+      });
+    }
+  </script>
+</body>
+</html>
